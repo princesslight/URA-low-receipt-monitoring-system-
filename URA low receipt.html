@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ReceiptGuard - URA EFRIS Monitor</title>
+<style>
+  body { font-family: 'Segoe UI', Arial; background: #fff8e1; margin: 0; padding: 20px; }
+.container { max-width: 1000px; margin: auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); border-top: 6px solid #f57c00; }
+  h1 { color: #e65100; text-align: center; }
+.subtitle { text-align:center; color:#555; }
+.tabs { display:flex; gap:10px; margin:20px 0; }
+.tabs button { flex:1; padding: 12px; background: #f57c00; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight:bold; }
+.tabs button:hover { background: #fb8c00; }
+  input, select { width: 100%; padding: 10px; margin: 8px 0; border: 1px solid #ccc; border-radius: 6px; }
+  button.action { background: #1976d2; color: white; padding: 12px; border: none; border-radius: 6px; cursor: pointer; width:100%; font-weight:bold; }
+  button.alert { background: #d32f2f; }
+  table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size:14px; }
+  th, td { border: 1px solid #ddd; padding: 10px; text-align: left; }
+  th { background: #f57c00; color: white; }
+.card { border: 1px solid #ffe082; padding: 18px; margin: 10px 0; border-radius: 10px; background:#fffde7; }
+.stat { font-size:22px; font-weight:bold; color:#e65100; }
+.badge { padding:5px 10px; border-radius:20px; font-size:12px; color:white; }
+.low { background:#d32f2f; }.ok { background:#43a047; }.noefris { background:#6d4c41; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>ReceiptGuard</h1>
+  <p class="subtitle">URA Low Receipt & EFRIS Compliance Monitoring System</p>
+
+  <div class="tabs">
+    <button onclick="showTab('issue')">1. Issue Receipt</button>
+    <button onclick="showTab('dashboard')">2. URA Dashboard</button>
+    <button onclick="showTab('alerts')">3. Low Receipt Alerts</button>
+  </div>
+
+  <!-- ISSUE RECEIPT TAB -->
+  <div id="issue" class="tab">
+    <h2>Issue Sales Receipt - SME Side</h2>
+    <div class="card">
+      <label><b>Business Name / TIN</b></label>
+      <input type="text" id="business" placeholder="e.g. NAKASERO SUPERMARKET / TIN 1000XXXXX">
+
+      <label><b>Customer Name</b></label>
+      <input type="text" id="customer" placeholder="Walk-in Customer">
+
+      <label><b>Amount (UGX)</b></label>
+      <input type="number" id="amount" placeholder="Enter amount">
+
+      <label><b>Receipt Type</b></label>
+      <select id="receiptType">
+        <option value="EFRIS">EFRIS Digital Receipt</option>
+        <option value="Manual">Manual Paper Receipt</option>
+      </select>
+
+      <label><b>EFRIS Receipt No</b></label>
+      <input type="text" id="efrisNo" placeholder="If EFRIS, enter No.">
+
+      <button class="action" onclick="issueReceipt()">🧾 Issue Receipt</button>
+    </div>
+  </div>
+
+  <!-- DASHBOARD TAB -->
+  <div id="dashboard" class="tab" style="display:none;">
+    <h2>URA Dashboard - All Receipts</h2>
+    <div class="card">
+      <p>Total Receipts: <span class="stat" id="totalReceipts">0</span></p>
+      <p>Total VAT Collected: UGX <span class="stat" id="totalVAT">0</span></p>
+      <p>Low Value Receipts: <span class="stat" id="lowCount">0</span></p>
+    </div>
+    <table id="receiptTable">
+      <thead><tr><th>Date</th><th>Business</th><th>Amount</th><th>Type</th><th>EFRIS No</th><th>Status</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <!-- ALERTS TAB -->
+  <div id="alerts" class="tab" style="display:none;">
+    <h2>URA Alerts: Suspicious Receipts</h2>
+    <p>System auto-flags receipts below UGX 50,000 without EFRIS or with Manual receipts</p>
+    <button class="action alert" onclick="exportAlerts()">📊 Export Alert Report to URA</button>
+    <table id="alertTable">
+      <thead><tr><th>Date</th><th>Business</th><th>Amount</th><th>Reason Flagged</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+let receipts = JSON.parse(localStorage.getItem('ura_receipts')) || [];
+const LOW_THRESHOLD = 50000; // URA can change this
+
+function showTab(tabId) {
+  document.querySelectorAll('.tab').forEach(t => t.style.display = 'none');
+  document.getElementById(tabId).style.display = 'block';
+  if(tabId === 'dashboard') loadDashboard();
+  if(tabId === 'alerts') loadAlerts();
+}
+
+function issueReceipt() {
+  let amount = parseInt(document.getElementById('amount').value);
+  let type = document.getElementById('receiptType').value;
+  let status = 'OK';
+  let reason = '';
+
+  if(amount < LOW_THRESHOLD && type === 'Manual') {
+    status = 'LOW + NO EFRIS';
+    reason = 'Low value + Manual receipt. Possible VAT evasion';
+  } else if(amount < LOW_THRESHOLD) {
+    status = 'LOW VALUE';
+    reason = 'Below UGX 50,000 threshold';
+  } else if(type === 'Manual') {
+    status = 'NO EFRIS';
+    reason = 'High value but manual receipt';
+  }
+
+  let receipt = {
+    date: new Date().toLocaleString(),
+    business: document.getElementById('business').value,
+    customer: document.getElementById('customer').value,
+    amount: amount,
+    type: type,
+    efrisNo: document.getElementById('efrisNo').value || 'N/A',
+    status: status,
+    reason: reason
+  };
+  receipts.push(receipt);
+  localStorage.setItem('ura_receipts', JSON.stringify(receipts));
+  alert("✅ Receipt Issued and Sent to URA System");
+  document.querySelectorAll('#issue input').forEach(i => i.value = '');
+}
+
+function loadDashboard(){
+  document.getElementById('totalReceipts').innerText = receipts.length;
+  let totalVAT = receipts.reduce((sum, r) => sum + (r.amount * 0.18), 0); // 18% VAT
+  document.getElementById('totalVAT').innerText = totalVAT.toLocaleString();
+  document.getElementById('lowCount').innerText = receipts.filter(r=>r.status!=='OK').length;
+
+  let tbody = document.querySelector('#receiptTable tbody');
+  tbody.innerHTML = '';
+  receipts.forEach(r => {
+    let badgeClass = r.status==='OK'?'ok':r.status.includes('LOW')?'low':'noefris';
+    tbody.innerHTML += `<tr>
+      <td>${r.date}</td><td>${r.business}</td><td>${r.amount.toLocaleString()}</td>
+      <td>${r.type}</td><td>${r.efrisNo}</td>
+      <td><span class="badge ${badgeClass}">${r.status}</span></td>
+    </tr>`;
+  });
+}
+
+function loadAlerts(){
+  let flagged = receipts.filter(r=>r.status!=='OK');
+  let tbody = document.querySelector('#alertTable tbody');
+  tbody.innerHTML = '';
+  flagged.forEach(r => {
+    tbody.innerHTML += `<tr>
+      <td>${r.date}</td><td>${r.business}</td><td>${r.amount.toLocaleString()}</td>
+      <td>${r.reason}</td>
+    </tr>`;
+  });
+}
+
+function exportAlerts(){
+  let flagged = receipts.filter(r=>r.status!=='OK');
+  if(flagged.length===0){ alert("No alerts to export"); return; }
+  let csv = 'Date,Business,Amount,ReceiptType,Reason\n';
+  flagged.forEach(r => csv += `"${r.date}","${r.business}",${r.amount},"${r.type}","${r.reason}"\n`);
+  let blob = new Blob([csv], {type: 'text/csv'});
+  let url = URL.createObjectURL(blob);
+  let a = document.createElement('a'); a.href = url; a.download = 'URA_LowReceipt_Alerts.csv'; a.click();
+}
+</script>
+</body>
+</html>
